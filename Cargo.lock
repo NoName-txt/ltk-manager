@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "ltk-manager"
-version = "1.14.0-nonametxt"
+version = "1.14.1-nonametxt"
 dependencies = [
  "anyhow",
  "assert_matches",
