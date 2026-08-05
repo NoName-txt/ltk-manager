@@ -9,6 +9,7 @@ use crate::error::{AppError, AppResult, IpcResult};
 const RUNEFORGE_ORIGIN: &str = "https://runeforge.dev";
 const DIVINESKINS_API_ORIGIN: &str = "https://api.divineskins.gg";
 const DIVINESKINS_IMAGE_ORIGIN: &str = "https://lol-assets.divine-cdn.com";
+const DIVINESKINS_COOKIE: &str = "nsfw_confirmed=true";
 const MOD_LAYOUT_ROUTE: &str = "routes/mods/$modId/layout";
 const RELEASES_ROUTE: &str = "routes/mods/$modId/releases/index";
 const MAX_DOWNLOAD_IMAGE_BYTES: usize = 10 * 1024 * 1024;
@@ -185,6 +186,21 @@ fn get_json<T: for<'de> Deserialize<'de>>(url: url::Url, provider: &str) -> AppR
     let body = get_text(url, provider)?;
     serde_json::from_str(&body)
         .map_err(|error| AppError::Other(format!("Invalid {provider} response: {error}")))
+}
+
+fn get_divineskins_json<T: for<'de> Deserialize<'de>>(url: url::Url) -> AppResult<T> {
+    let response = client()?
+        .get(url)
+        .header(reqwest::header::COOKIE, DIVINESKINS_COOKIE)
+        .send()
+        .map_err(|error| AppError::Other(format!("DivineSkins request failed: {error}")))?
+        .error_for_status()
+        .map_err(|error| AppError::Other(format!("DivineSkins returned an error: {error}")))?;
+    let body = response.text().map_err(|error| {
+        AppError::Other(format!("Failed to read DivineSkins response: {error}"))
+    })?;
+    serde_json::from_str(&body)
+        .map_err(|error| AppError::Other(format!("Invalid DivineSkins response: {error}")))
 }
 
 #[tauri::command]
@@ -444,7 +460,7 @@ fn get_divineskins_mods_inner(
         }
     }
 
-    let response: DivineskinsCatalogResponse = get_json(url, "DivineSkins")?;
+    let response: DivineskinsCatalogResponse = get_divineskins_json(url)?;
     let mods = response
         .content
         .into_iter()
@@ -551,7 +567,7 @@ fn get_divineskins_download_url_inner(mod_id: &str, version_id: &str) -> AppResu
     .map_err(|error| AppError::Other(error.to_string()))?;
     url.query_pairs_mut().append_pair("turnstileToken", "");
 
-    let response: DivineskinsDownloadResponse = get_json(url, "DivineSkins")?;
+    let response: DivineskinsDownloadResponse = get_divineskins_json(url)?;
     let download_url = url::Url::parse(&response.url)
         .map_err(|_| AppError::Other("DivineSkins returned an invalid download URL".into()))?;
     let trusted_host = download_url
@@ -569,7 +585,7 @@ fn get_divineskins_detail(mod_id: &str) -> AppResult<DivineskinsSkinDetail> {
     let mod_id = parse_divineskins_id(mod_id, "mod")?;
     let url = url::Url::parse(&format!("{DIVINESKINS_API_ORIGIN}/api/skins/{mod_id}"))
         .map_err(|error| AppError::Other(error.to_string()))?;
-    get_json(url, "DivineSkins")
+    get_divineskins_json(url)
 }
 
 fn parse_divineskins_id(value: &str, kind: &str) -> AppResult<u64> {
